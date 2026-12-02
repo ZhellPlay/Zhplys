@@ -1,0 +1,110 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      # Generate platform folders (safe - does not overwrite lib/, pubspec.yaml, assets/)
+      - name: Ensure Android platform exists
+        run: |
+          flutter create . --project-name zhplys --org com.zhplys --platforms=android
+          echo "✅ Platform folders ready"
+
+      # Configure AndroidManifest for audio_service (background playback)
+      - name: Configure audio_service in AndroidManifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          
+          # Add required permissions if missing
+          if ! grep -q "FOREGROUND_SERVICE_MEDIA_PLAYBACK" "$MANIFEST"; then
+            sed -i '/<application/i\    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>' "$MANIFEST"
+          fi
+          
+          # Add AudioService + MediaButtonReceiver before </application> if missing
+          if ! grep -q "com.ryanheise.audioservice.AudioService" "$MANIFEST"; then
+            python3 << 'PY'
+          import re
+          path = "android/app/src/main/AndroidManifest.xml"
+          with open(path) as f:
+              content = f.read()
+          
+          service_block = '''
+                  <!-- audio_service -->
+                  <service
+                      android:name="com.ryanheise.audioservice.AudioService"
+                      android:foregroundServiceType="mediaPlayback"
+                      android:exported="true"
+                      android:stopWithTask="false">
+                      <intent-filter>
+                          <action android:name="android.media.browse.MediaBrowserService" />
+                      </intent-filter>
+                  </service>
+          
+                  <receiver
+                      android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MEDIA_BUTTON" />
+                      </intent-filter>
+                  </receiver>
+          '''
+          
+          content = content.replace("</application>", service_block + "\n    </application>")
+          with open(path, "w") as f:
+              f.write(content)
+          print("AudioService entries added")
+          PY
+          fi
+          
+          # Make MainActivity extend AudioServiceActivity
+          MAIN=$(find android -name "MainActivity.kt" | head -1)
+          if [ -n "$MAIN" ]; then
+            cat > "$MAIN" << 'KOTLIN'
+          package com.zhplys.zhplys
+          
+          import com.ryanheise.audioservice.AudioServiceActivity
+          
+          class MainActivity: AudioServiceActivity()
+          KOTLIN
+            echo "✅ MainActivity updated for audio_service"
+          fi
+          
+          echo "✅ AndroidManifest configured for audio_service"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos || true
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhplys-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30

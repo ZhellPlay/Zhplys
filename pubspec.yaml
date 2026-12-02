@@ -1,0 +1,31 @@
+name: zhplys
+description: Spotify pribadi yang memutar audio dari link YouTube.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  just_audio: ^0.9.40
+  audio_service: ^0.18.13
+  youtube_explode_dart: ^3.0.0
+  cached_network_image: ^3.3.1
+  palette_generator: ^0.3.3+4
+  google_fonts: ^6.2.1
+  lucide_icons: ^0.257.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  hive_generator: ^2.0.1
+  build_runner: ^2.4.9
+
+flutter:
+  uses-material-design: true
